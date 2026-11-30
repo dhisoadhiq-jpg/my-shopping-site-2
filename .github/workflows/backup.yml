@@ -1,0 +1,55 @@
+name: Nightly database backup
+
+# Supabase Free has no automatic backups. This dumps the database every
+# night, encrypts it with BACKUP_PASSPHRASE and keeps it for 30 days as a
+# workflow artifact. Needs repository secrets SUPABASE_DB_URL (Session
+# pooler connection string) and BACKUP_PASSPHRASE.
+
+on:
+  schedule:
+    - cron: '30 21 * * *' # 02:30 Maldives time
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Dump and encrypt
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_DB_URL}" ] || [ -z "${BACKUP_PASSPHRASE}" ]; then
+            echo "Set the SUPABASE_DB_URL and BACKUP_PASSPHRASE repository secrets." >&2
+            exit 1
+          fi
+          name="fihaara-$(date -u +%Y%m%d).dump"
+          /usr/lib/postgresql/17/bin/pg_dump "${SUPABASE_DB_URL}" \
+            --format=custom --no-owner --no-privileges \
+            --schema=public --schema=auth --schema=storage \
+            --file="${name}"
+          echo "${BACKUP_PASSPHRASE}" | gpg --batch --yes --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "${name}.gpg" "${name}"
+          rm "${name}"
+          ls -lh "${name}.gpg"
+          echo "BACKUP_FILE=${name}.gpg" >> "$GITHUB_ENV"
+
+      - name: Keep encrypted backup for 30 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30
+          if-no-files-found: error
