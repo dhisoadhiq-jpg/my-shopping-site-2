@@ -43,7 +43,7 @@ export async function processProductImage(buf: Buffer): Promise<ProcessedProduct
   const type = sniff(buf);
   if (!type || type === 'pdf') throw new UploadError('Upload a JPEG, PNG, WebP or AVIF image.');
 
-  let meta: sharp.Metadata;
+  let meta: Awaited<ReturnType<ReturnType<typeof decoder>['metadata']>>;
   try {
     meta = await decoder(buf).metadata();
   } catch {
