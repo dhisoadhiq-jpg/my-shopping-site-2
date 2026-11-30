@@ -17,7 +17,7 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${supabaseHost ? `https://${supabaseHost}` : ''}`,
+  `img-src 'self' data: blob: https://images.unsplash.com ${supabaseHost ? `https://${supabaseHost}` : ''}`,
   "font-src 'self'",
   `connect-src 'self' ${supabaseHost ? `https://${supabaseHost} wss://${supabaseHost}` : ''}`,
   'frame-src https://challenges.cloudflare.com',

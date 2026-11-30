@@ -75,8 +75,16 @@ export function optionsLabel(options: Record<string, string> | null | undefined)
     .join(', ');
 }
 
+/** Free stock photos (demo products) are hot-linked from Unsplash; only this prefix is allowed (see migration 5 and the CSP). */
+export const UNSPLASH_PREFIX = 'https://images.unsplash.com/photo-';
+
+export function isExternalImage(path: string | null | undefined): boolean {
+  return !!path && path.startsWith(UNSPLASH_PREFIX);
+}
+
 export function productImageUrl(path: string | null | undefined, width: 200 | 400 | 800 | 1600 = 800): string | null {
   if (!path) return null;
+  if (isExternalImage(path)) return `${path}?w=${width}&q=80&auto=format&fit=crop`;
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
   return `${base}/storage/v1/object/public/products/${path}-${width}.webp`;
 }

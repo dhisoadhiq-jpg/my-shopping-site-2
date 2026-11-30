@@ -10,7 +10,7 @@ This guide assumes no coding experience. Follow the steps in order. Each step sa
 
 | Part | Where |
 | --- | --- |
-| Database tables, security rules, order logic | `supabase/migrations/` (4 files, run in order) |
+| Database tables, security rules, order logic | `supabase/migrations/` (5 files, run in order) |
 | Sample categories, delivery areas, bank account | `supabase/seed.sql` |
 | Shop pages (home, search, product, cart, checkout, order tracking, account) | `src/app/(shop)/` |
 | Admin panel (dashboard, orders, products, stock, categories, users, settings, audit log) | `src/app/admin/` |
@@ -43,6 +43,7 @@ To check Node is installed, open a terminal (Mac: Terminal app; Windows: "Comman
    - `20261129000002_rbac_rls.sql`
    - `20261129000003_functions.sql`
    - `20261129000004_storage_cron.sql`
+   - `20261130000005_external_images.sql` (lets demo products use free Unsplash photo links)
 4. Optional: run `supabase/seed.sql` to add sample categories, delivery areas and a placeholder bank account. You can change all of it later in the admin panel.
 
 > If step 4 of the migrations says `pg_cron` is not available, go to **Database > Extensions**, turn on **pg_cron**, and run that file again.

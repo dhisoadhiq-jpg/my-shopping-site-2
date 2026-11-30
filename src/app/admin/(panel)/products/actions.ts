@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { assertPermission } from '@/lib/auth';
 import { formValues, friendlyError, type ActionState } from '@/lib/errors';
-import { parseMoney } from '@/lib/format';
+import { isExternalImage, parseMoney } from '@/lib/format';
 import { getPublicSetting } from '@/lib/shop';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -257,7 +257,7 @@ export async function updateImage(formData: FormData) {
   } else if (intent === 'delete') {
     const { data: image } = await supabase.from('product_images').select('path').eq('id', parsed.data.id).maybeSingle();
     const { error } = await supabase.from('product_images').delete().eq('id', parsed.data.id);
-    if (!error && image) {
+    if (!error && image && !isExternalImage(image.path)) {
       // Files are only removed after the row delete passed the permission check.
       await createAdminClient()
         .storage.from('products')
@@ -283,10 +283,11 @@ export async function deleteProduct(formData: FormData) {
   }
   const { data: images } = await supabase.from('product_images').select('path').eq('product_id', id.data);
   const { error } = await supabase.from('products').delete().eq('id', id.data);
-  if (!error && images?.length) {
+  const stored = (images ?? []).filter((img) => !isExternalImage(img.path));
+  if (!error && stored.length) {
     await createAdminClient()
       .storage.from('products')
-      .remove(images.flatMap((img) => [1600, 800, 400, 200].map((w) => `${img.path}-${w}.webp`)));
+      .remove(stored.flatMap((img) => [1600, 800, 400, 200].map((w) => `${img.path}-${w}.webp`)));
   }
   revalidateShop();
   redirect('/admin/products');
