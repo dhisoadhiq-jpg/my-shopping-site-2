@@ -148,6 +148,7 @@ declare
   v_count integer;
   v_number text;
   v_due timestamptz;
+  v_cart jsonb;
 begin
   select * into v_existing from public.orders where idempotency_key = p_idempotency_key;
   if found then
@@ -160,16 +161,17 @@ begin
   end if;
 
   -- Merge duplicate lines and validate quantities.
-  create temporary table if not exists pg_temp._cart (variant_id uuid primary key, quantity integer) on commit drop;
-  truncate pg_temp._cart;
-  insert into pg_temp._cart (variant_id, quantity)
-  select (i ->> 'variant_id')::uuid, sum((i ->> 'quantity')::integer)
-  from jsonb_array_elements(p_items) i
-  group by 1;
+  select coalesce(jsonb_agg(jsonb_build_object('variant_id', m.variant_id, 'quantity', m.quantity)), '[]'::jsonb)
+  into v_cart
+  from (
+    select (i ->> 'variant_id')::uuid as variant_id, sum((i ->> 'quantity')::integer)::integer as quantity
+    from jsonb_array_elements(p_items) i
+    group by 1
+  ) m;
 
-  select count(*) into v_count from pg_temp._cart;
+  select count(*) into v_count from jsonb_to_recordset(v_cart) as c(variant_id uuid, quantity integer);
   if v_count > 50 then raise exception 'TOO_MANY_ITEMS' using errcode = 'P0001'; end if;
-  if exists (select 1 from pg_temp._cart where quantity < 1 or quantity > 99) then
+  if exists (select 1 from jsonb_to_recordset(v_cart) as c(variant_id uuid, quantity integer) where c.quantity < 1 or c.quantity > 99) then
     raise exception 'BAD_QUANTITY' using errcode = 'P0001';
   end if;
 
@@ -177,7 +179,7 @@ begin
   if not found then raise exception 'BAD_DELIVERY_AREA' using errcode = 'P0001'; end if;
 
   -- Lock the variant rows in a fixed order so concurrent checkouts cannot oversell.
-  perform 1 from public.product_variants v where v.id in (select variant_id from pg_temp._cart) order by v.id for update;
+  perform 1 from public.product_variants v where v.id in (select c.variant_id from jsonb_to_recordset(v_cart) as c(variant_id uuid, quantity integer)) order by v.id for update;
 
   for v_line in
     select c.variant_id, c.quantity, v.price, v.stock, v.sku, v.options, v.is_active,
@@ -185,7 +187,7 @@ begin
            (select pi.path from public.product_images pi
              where pi.id = v.image_id or (v.image_id is null and pi.product_id = p.id)
              order by (pi.id = v.image_id) desc nulls last, pi.position limit 1) as image_path
-    from pg_temp._cart c
+    from jsonb_to_recordset(v_cart) as c(variant_id uuid, quantity integer)
     left join public.product_variants v on v.id = c.variant_id
     left join public.products p on p.id = v.product_id
     left join public.categories cat on cat.id = p.category_id
@@ -223,13 +225,13 @@ begin
            where pi.id = v.image_id or (v.image_id is null and pi.product_id = p.id)
            order by (pi.id = v.image_id) desc nulls last, pi.position limit 1),
          v.price, c.quantity, v.price * c.quantity
-  from pg_temp._cart c
+  from jsonb_to_recordset(v_cart) as c(variant_id uuid, quantity integer)
   join public.product_variants v on v.id = c.variant_id
   join public.products p on p.id = v.product_id;
 
   with upd as (
     update public.product_variants v set stock = v.stock - c.quantity
-    from pg_temp._cart c where v.id = c.variant_id
+    from jsonb_to_recordset(v_cart) as c(variant_id uuid, quantity integer) where v.id = c.variant_id
     returning v.id, c.quantity, v.stock
   )
   insert into public.stock_movements (variant_id, change, stock_after, reason, order_id, actor_id)
